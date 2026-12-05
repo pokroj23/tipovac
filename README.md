@@ -51,6 +51,18 @@ na **Spočítat predikce**. Záložky: **Tipy** (tabulka + CSV), **Zápasy** (pr
 a nejpravděpodobnější skóre) a **Backtest** (poslední report). Aplikace běží, dokud je otevřené
 černé okno. Zavřením okna ji vypneš.
 
+### Online (Streamlit Community Cloud, zdarma)
+
+1. Nahraj kód do **soukromého** repozitáře na GitHubu (`.env` a databáze se nenahrávají).
+2. Na [share.streamlit.io](https://share.streamlit.io) se přihlas přes GitHub a zvol **Create app**,
+   pak repozitář, větev `main`, soubor `web.py` a v *Advanced settings* Python 3.12.
+3. Do **Secrets** vlož obsah `.streamlit/secrets.toml.example` se skutečným heslem
+   (`APP_PASSWORD`) a případnými API klíči.
+4. Po spuštění dostaneš odkaz `https://<název>.streamlit.app`. Bez hesla aplikaci nikdo neotevře.
+
+Databáze se na serveru vytvoří prázdná a data se stáhnou při prvním výpočtu (asi 15 s).
+Po delší nečinnosti aplikace usne, při dalším otevření se probudí a data stáhne znovu.
+
 ## Použití z příkazové řádky
 
 ```powershell
