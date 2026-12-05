@@ -76,24 +76,31 @@ tz = str(config.get("timezone", "Europe/Prague"))
 names = {c.code: c.name for c in config.competitions.values()}
 tips_cfg = config.section("tips")
 
-# --- boční panel ---------------------------------------------------------------------
-with st.sidebar:
-    st.header("⚽ Tipovač")
+# --- nastavení a tlačítko (nahoře na stránce, aby bylo vidět i na mobilu) --------------
+st.markdown("### ⚽ Tipovač")
+has_run = "run" in st.session_state
+with st.expander("⚙️ Nastavení (soutěže, dny, kurz, value)", expanded=not has_run):
     codes = st.multiselect("Soutěže", list(names), default=["PL", "LL", "SA", "BL", "L1"],
                            format_func=lambda c: f"{names[c]} ({c})")
     days = st.slider("Počet dní dopředu", 1, 14, 3)
-    min_odds = st.number_input("Minimální kurz", 1.01, 20.0, float(tips_cfg.get("min_odds", 1.5)), 0.05)
-    min_value = st.number_input("Minimální value", -0.5, 2.0, float(tips_cfg.get("min_value", 0.0)), 0.01,
-                                help="value = p_modelu × kurz − 1")
+    col_o, col_v = st.columns(2)
+    min_odds = col_o.number_input("Minimální kurz", 1.01, 20.0, float(tips_cfg.get("min_odds", 1.5)), 0.05)
+    min_value = col_v.number_input("Minimální value", -0.5, 2.0, float(tips_cfg.get("min_value", 0.0)), 0.01,
+                                   help="value = p_modelu × kurz − 1")
     update = st.checkbox("Stáhnout čerstvá data", True,
                          help="Vypnuto = jen z lokální cache (rychlejší, bez volání API)")
-    go = st.button("Spočítat predikce", type="primary", width="stretch", disabled=not codes)
     st.caption("Model v backtestu nebyl přesnější než sázkové kanceláře (ROI tipů ≈ −10 %). "
                "Tipy ber jako podklad k úvaze, ne jako jistotu.")
+
+go = st.button("🔄 Přepočítat predikce" if has_run else "▶️ Spočítat predikce", type="primary",
+               width="stretch", disabled=not codes)
+if not codes:
+    st.caption("Vyber v nastavení aspoň jednu soutěž.")
 
 if go:
     with st.spinner("Stahuji data a počítám predikce… (první běh může trvat i minutu)"):
         st.session_state["run"] = compute(codes, days, min_odds, min_value, update)
+    st.rerun()                           # znovu vykreslit se sbaleným nastavením
 
 run: PredictionRun | None = st.session_state.get("run")
 
@@ -101,7 +108,7 @@ tab_tips, tab_matches, tab_bt = st.tabs(["💰 Tipy", "📊 Zápasy", "🧪 Back
 
 if run is None:
     with tab_tips:
-        st.info("Vyber vlevo soutěže a klikni na **Spočítat predikce**.")
+        st.info("Vyber soutěže v nastavení a klikni na **Spočítat predikce**.")
 else:
     for w in run.warnings:
         st.warning(w)
@@ -113,6 +120,16 @@ else:
     with tab_tips:
         if not run.tips:
             st.info("Žádný zápas nesplňuje podmínky (kurz, value). Zkus snížit minimální kurz nebo value.")
+        elif not st.toggle("Zobrazit jako tabulku", False, help="Tabulka se hodí spíš na počítač"):
+            for t in run.tips:
+                with st.container(border=True):
+                    st.markdown(f"**{t.label}** @ **{t.odds:.2f}** · value **{t.value * 100:+.1f} %**  \n"
+                                f"{t.home} – {t.away}")
+                    st.caption(f"{local_time(t.utc_date, tz)} · {names.get(t.competition, t.competition)} · "
+                               f"model {pct(t.p_model)} · trh {pct(t.p_market)} · "
+                               f"férový kurz {t.fair_odds:.2f}")
+                    if t.reasoning:
+                        st.caption(t.reasoning)
         else:
             tf = pd.DataFrame([{
                 "Datum": local_time(t.utc_date, tz), "Soutěž": t.competition, "Zápas": f"{t.home} – {t.away}",
@@ -127,6 +144,7 @@ else:
                              "P trhu": st.column_config.NumberColumn(format="%.0f %%"),
                              "Value": st.column_config.NumberColumn(format="%+.1f %%"),
                              "Zdůvodnění": st.column_config.TextColumn(width="large")})
+        if run.tips:
             stamp = run.generated.strftime("%Y%m%d_%H%M")
             st.download_button("Stáhnout tipy (CSV)", tips_frame(run, tz).to_csv(index=False).encode("utf-8-sig"),
                                f"tipy_{stamp}.csv", "text/csv")
