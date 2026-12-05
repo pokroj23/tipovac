@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Predikce zápasů – Tipovač</title>{% include "_style.html" %}</head>
+<body><main>
+<h1>Predikce a value tipy</h1>
+<p class="muted">Vygenerováno {{ generated }} · {% for c in run.competitions %}{{ names.get(c, c) }}{% if not loop.last %}, {% endif %}{% endfor %} · příštích {{ run.days }} dní · kurz ≥ {{ settings.min_odds }}, value &gt; {{ settings.min_value }}</p>
+
+<div class="kpis">
+  <div class="kpi"><div class="v">{{ run.matches|length }}</div><div class="l">zápasů</div></div>
+  <div class="kpi"><div class="v">{{ run.tips|length }}</div><div class="l">tipů s kladnou value</div></div>
+</div>
+<div class="callout">Value = pravděpodobnost modelu × kurz − 1. Kladná value znamená, že model považuje kurz za výhodný. Backtest ukazuje, nakolik se tomu dá věřit (reports/backtest_latest.html). Sázejte zodpovědně.</div>
+
+<h2>Doporučené tipy</h2>
+{% if run.tips %}
+<table class="tbl">
+<thead><tr><th class="l">Zápas</th><th class="l">Tip</th><th>Kurz</th><th>P modelu</th><th>Fér. kurz</th><th>P trhu</th><th>Value</th><th class="l">Zdůvodnění</th></tr></thead>
+<tbody>
+{% for t in run.tips %}
+<tr><td class="l">{{ t.home }} – {{ t.away }}<br><span class="note">{{ names.get(t.competition, t.competition) }} · {{ t.utc_date|lt }}</span></td>
+<td class="l">{{ t.label }}</td><td>{{ "%.2f"|format(t.odds) }}</td><td>{{ t.p_model|pct }}</td>
+<td>{{ "%.2f"|format(t.fair_odds) }}</td><td>{{ t.p_market|pct }}</td>
+<td class="tip-v pos">{{ "%+.1f"|format(t.value*100) }} %</td><td class="l note">{{ t.reasoning }}</td></tr>
+{% endfor %}
+</tbody></table>
+{% else %}<p class="muted">Žádný tip nesplňuje podmínky.</p>{% endif %}
+
+<h2>Všechny zápasy</h2>
+{% for m in matches %}
+<div class="match">
+  <h3>{{ m.home }} – {{ m.away }}</h3>
+  <div class="note">{{ names.get(m.competition, m.competition) }} · {{ m.utc_date|lt }} · Elo {{ "%.0f"|format(m.prediction.comp.elo_home) }} vs {{ "%.0f"|format(m.prediction.comp.elo_away) }}{% if not m.prediction.comp.dc_used %} · jen Elo model (málo dat pro Dixon-Coles){% endif %}{% if not m.has_odds %} · bez kurzů{% endif %}</div>
+  <div class="prob">
+    <span>1 {{ m.prediction.p_final[0]|pct }}</span><span>X {{ m.prediction.p_final[1]|pct }}</span><span>2 {{ m.prediction.p_final[2]|pct }}</span>
+    <span>1X {{ m.prediction.markets[("DC","1X")]|pct }}</span><span>X2 {{ m.prediction.markets[("DC","X2")]|pct }}</span>
+    <span>O1,5 {{ m.prediction.markets[("OU1.5","Over")]|pct }}</span><span>O2,5 {{ m.prediction.markets[("OU2.5","Over")]|pct }}</span><span>O3,5 {{ m.prediction.markets[("OU3.5","Over")]|pct }}</span>
+    <span>BTTS {{ m.prediction.markets[("BTTS","Yes")]|pct }}</span>
+    <span>xG {{ "%.2f"|format(m.prediction.xg_home) }}:{{ "%.2f"|format(m.prediction.xg_away) }}</span>
+  </div>
+  <div class="note">Nejpravděpodobnější skóre: {% for s, p in m.prediction.top_scores %}{{ s }} ({{ p|pct }}){% if not loop.last %}, {% endif %}{% endfor %}
+  · Forma 5 z.: {{ m.ctx_home.form5.sequence or "–" }} / {{ m.ctx_away.form5.sequence or "–" }}
+  {% if m.ctx_home.rank and m.ctx_away.rank %}· pořadí {{ m.ctx_home.rank }}. vs {{ m.ctx_away.rank }}.{% endif %}</div>
+  {% if m.tips %}<div class="note">Tipy: {% for t in m.tips %}<b>{{ t.label }}</b> @ {{ "%.2f"|format(t.odds) }} (value {{ "%+.1f"|format(t.value*100) }} %){% if not loop.last %}; {% endif %}{% endfor %}</div>{% endif %}
+</div>
+{% endfor %}
+
+{% if run.warnings %}<h2>Upozornění</h2><ul class="note">{% for w in run.warnings %}<li>{{ w }}</li>{% endfor %}</ul>{% endif %}
+<h2>Zdroje dat</h2>
+<ul class="note">{% for k, v in run.sources.items() %}<li>{{ k }}: {{ v }}</li>{% endfor %}</ul>
+</main></body></html>

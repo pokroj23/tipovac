@@ -4,10 +4,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 data/*.sqlite
-output/
+/output/
 reports/*.png
 .streamlit/secrets.toml
-data/
+/data/
 reports/*
 !reports/backtest_latest.html
 .claude/

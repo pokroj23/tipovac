@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Backtest – Tipovač</title>{% include "_style.html" %}</head>
+<body><main>
+<h1>Backtest modelu</h1>
+<p class="muted">Vygenerováno {{ generated }} · soutěže {{ r.competitions|join(", ") }} · ladění na sezóně {{ r.tune_season }}/{{ (r.tune_season+1) % 100 }} · test na {% for s in r.test_seasons %}{{ s }}/{{ (s+1) % 100 }}{% if not loop.last %}, {% endif %}{% endfor %} ({{ r.n_test_matches }} zápasů)</p>
+
+<div class="callout">Walk-forward: model se přetrénovává každý týden výhradně na zápasech odehraných <b>před</b> daným týdnem. Parametry (časový útlum ξ, váha Dixon-Coles vs. Elo{% if r.grid.gamma.nunique() > 1 %}, γ{% endif %}) se ladily jen na sezóně {{ r.tune_season }}/{{ (r.tune_season+1) % 100 }}. Testovací sezóny model při ladění neviděl.</div>
+{% if verdict %}<p><b>{{ verdict }}</b></p>{% endif %}
+
+<div class="kpis">
+  <div class="kpi"><div class="v">{{ "%.4f"|format(best.dc_xi) }}</div><div class="l">optimální ξ (útlum za den)</div></div>
+  <div class="kpi"><div class="v">{{ "%.0f"|format(best.ensemble_weight_dc*100) }} %</div><div class="l">váha Dixon-Coles v 1X2</div></div>
+  {% for label, roi in r.roi.items() %}{% if not roi.empty and roi.bets.iloc[0] > 0 %}
+  <div class="kpi"><div class="v {{ 'pos' if roi.roi.iloc[0] > 0 else 'neg' }}">{{ "%+.1f"|format(roi.roi.iloc[0]*100) }} %</div><div class="l">ROI tipů ≥ 1,5 · {{ "uzavírací" if label == "closing" else "otevírací" }} kurzy ({{ roi.bets.iloc[0]|int }} sázek)</div></div>
+  {% endif %}{% endfor %}
+</div>
+
+<h2>Přesnost pravděpodobností – 1X2</h2>
+<p class="note">Nižší = lepší. Srovnání na stejných zápasech: model, jeho dvě složky, férové pravděpodobnosti trhu (průměrné kurzy bez marže, Shin) a naivní model.</p>
+{{ t_m1|safe }}
+<h3>Over/Under 2,5</h3>
+{{ t_mou|safe }}
+
+<h2>Kalibrace</h2>
+<p class="note">Když model říká 60 %, má to nastat zhruba v 60 % případů. Body nad diagonálou: model pravděpodobnost podceňuje, body pod ní: přeceňuje. Koše s méně než 30 případy jsou jen v tabulce.</p>
+<div class="charts">{{ cal_1x2|safe }}{{ cal_ou|safe }}</div>
+<div class="legend"><span><i style="background:var(--series-1)"></i>model</span><span><i style="border-top:2px dashed var(--ref);height:0"></i>dokonalá kalibrace</span></div>
+<details><summary>Tabulka kalibrace</summary><h3>1X2</h3>{{ t_cal1|safe }}<h3>Over 2,5</h3>{{ t_calou|safe }}</details>
+<p class="note">Statický obrázek: {{ png_name }}</p>
+
+<h2>Hypotetický ROI tipů</h2>
+<p class="note">Stejná pravidla jako v aplikaci: kurz ≥ min_odds, value = p × kurz − 1 &gt; min_value, sázka 1 jednotka na každý tip. Historické kurzy z football-data.co.uk (trhy 1X2 a O/U 2,5, průměr sázkových kanceláří). 95% interval spolehlivosti z bootstrapu ukazuje, jak velkou roli hraje náhoda.</p>
+{{ t_roi|safe }}
+<h3>Podle prahu value (uzavírací kurzy)</h3>
+<p class="note">Pomáhá nastavit <code>tips.min_value</code>. Pokud ROI ani při vyšším prahu není kladný a interval spolehlivosti nevylučuje ztrátu, model na tomto trhu výhodu nemá.</p>
+{{ t_roi_thr|safe }}
+<h3>Podle trhu (uzavírací kurzy)</h3>
+{{ t_roi_m|safe }}
+<h3>Podle soutěže (uzavírací kurzy)</h3>
+{{ t_roi_c|safe }}
+<p class="note">Seznam všech sázek: {{ csv_name }}</p>
+
+<h2>Ladění parametrů (sezóna {{ r.tune_season }}/{{ (r.tune_season+1) % 100 }}, top 10)</h2>
+{{ t_grid|safe }}
+</main></body></html>
