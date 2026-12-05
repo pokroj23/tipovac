@@ -1,0 +1,175 @@
+# =====================================================================
+#  Tipovač – konfigurace
+#  API klíče sem NEPATŘÍ – patří do souboru .env (viz .env.example).
+# =====================================================================
+
+database: data/tipovac.sqlite
+output_dir: output
+reports_dir: reports
+timezone: Europe/Prague
+
+# ---------------------------------------------------------------------
+# Soutěže. Novou soutěž přidáš novým blokem:
+#   type: league | cup
+#   country: kód země (pro UEFA koeficient a Elo start) – u pohárů null
+#   ids: identifikátory soutěže u jednotlivých zdrojů (chybějící = zdroj soutěž nepokrývá)
+# ---------------------------------------------------------------------
+competitions:
+  PL:
+    name: Premier League
+    type: league
+    country: ENG
+    ids: {football_data_org: PL, api_football: 39, odds_api: soccer_epl, football_data_couk: E0}
+  LL:
+    name: La Liga
+    type: league
+    country: ESP
+    ids: {football_data_org: PD, api_football: 140, odds_api: soccer_spain_la_liga, football_data_couk: SP1}
+  SA:
+    name: Serie A
+    type: league
+    country: ITA
+    ids: {football_data_org: SA, api_football: 135, odds_api: soccer_italy_serie_a, football_data_couk: I1}
+  BL:
+    name: Bundesliga
+    type: league
+    country: GER
+    ids: {football_data_org: BL1, api_football: 78, odds_api: soccer_germany_bundesliga, football_data_couk: D1}
+  L1:
+    name: Ligue 1
+    type: league
+    country: FRA
+    ids: {football_data_org: FL1, api_football: 61, odds_api: soccer_france_ligue_one, football_data_couk: F1}
+  CZ:
+    name: Chance Liga
+    type: league
+    country: CZE
+    ids: {api_football: 345}
+  CL:
+    name: Liga mistrů
+    type: cup
+    country: null
+    ids: {football_data_org: CL, api_football: 2, odds_api: soccer_uefa_champs_league}
+  EL:
+    name: Evropská liga
+    type: cup
+    country: null
+    ids: {api_football: 3, odds_api: soccer_uefa_europa_league}
+  ECL:
+    name: Konferenční liga
+    type: cup
+    country: null
+    ids: {api_football: 848, odds_api: soccer_uefa_europa_conference_league}
+
+# ---------------------------------------------------------------------
+# Pořadí zdrojů pro jednotlivé typy dat (použije se první dostupný,
+# který danou soutěž a sezónu pokrývá).
+# ---------------------------------------------------------------------
+sources:
+  results: [football_data_couk, football_data_org, api_football]
+  fixtures: [api_football, football_data_org, football_data_couk]
+  odds: [api_football, odds_api, football_data_couk]
+  injuries: [api_football]
+
+providers:
+  football_data_org:
+    base_url: https://api.football-data.org/v4
+    requests_per_minute: 10
+  api_football:
+    base_url: https://v3.football.api-sports.io
+    requests_per_minute: 10        # Pro: 300
+    daily_limit: 100               # Pro: 7500
+    # free plán: přístupné jen starší sezóny (ověř v dashboardu, posouvá se každý rok)
+    free_seasons: [2022, 2023, 2024]
+  odds_api:
+    base_url: https://api.the-odds-api.com/v4
+    regions: eu
+    markets: [h2h, totals]         # 1 kredit za trh a region; free 500 kreditů/měsíc
+    monthly_limit: 500
+  football_data_couk:
+    base_url: https://www.football-data.co.uk
+
+# TTL cache v hodinách (dohrané sezóny se cachují natrvalo)
+cache_ttl_hours:
+  results_current: 6
+  fixtures: 12
+  odds: 1
+  injuries: 6
+  players: 72
+
+# Sezóna = rok začátku (2025 = 2025/26). Nová sezóna začíná tímto měsícem.
+season_start_month: 7
+history_seasons: 2               # kolik předchozích sezón se natahuje pro model
+
+# ---------------------------------------------------------------------
+# Charakteristika síly týmu
+# ---------------------------------------------------------------------
+form:
+  windows: [5, 10]
+  decay: 0.85                    # váha i-tého nejstaršího = decay^i (nejnovější má váhu 1)
+
+elo:
+  k: 20
+  home_advantage: 65
+  season_regression: 0.20        # stažení k průměru ligy na začátku sezóny
+  default_initial: 1450
+  initial_by_country: {ENG: 1620, ESP: 1600, ITA: 1590, GER: 1580, FRA: 1540, CZE: 1460}
+  cup_k_multiplier: 1.0
+
+# UEFA koeficient země (5leté hodnocení, přibližně – aktualizuj z uefa.com)
+league_strength:
+  uefa_coefficients: {ENG: 115.0, ITA: 94.0, ESP: 90.0, GER: 88.0, FRA: 72.0, CZE: 49.0}
+  default_coefficient: 35.0      # týmy z ostatních lig
+  gamma: 0.30                    # síla posunu útoku/obrany v pohárech (laděno v backtestu)
+
+absences:
+  enabled: true
+  assist_weight: 0.7             # asistence = 0,7 gólu
+  goal_share_weight: 0.7         # váha podílu na gólech/asistencích
+  minutes_share_weight: 0.3      # váha podílu na minutách
+  attack_weight: 0.6             # o kolik sníží útok součet impactu chybějících ofenzivních hráčů
+  defence_weight: 0.35           # o kolik zvýší inkasované góly chybějící defenzivní hráči
+  questionable_factor: 0.5       # hráč "Questionable" se počítá napůl
+  min_multiplier: 0.70
+  max_defence_multiplier: 1.30
+  key_player_threshold: 0.15     # impact, od kterého je hráč "klíčový" (do zdůvodnění)
+
+# ---------------------------------------------------------------------
+# Model
+# ---------------------------------------------------------------------
+model:
+  max_goals: 6                   # matice skóre 0:0 až 6:6
+  dc_xi: 0.0019                  # časový útlum Dixon-Coles (na den), ~ poločas 1 rok
+  dc_ridge: 0.01                 # L2 regularizace parametrů útok/obrana
+  dc_history_days: 1095          # laděno v backtestu (730 → 1095 mírně lepší)
+  dc_min_matches: 60             # méně zápasů v lize = DC se nepoužije
+  dc_unknown_attack: -0.15       # nováček bez historie v lize (podprůměrný útok)
+  dc_unknown_defence: 0.15
+  ensemble_weight_dc: 0.65       # váha DC v 1X2 (zbytek Elo) – laděno v backtestu
+
+# ---------------------------------------------------------------------
+# Výběr tipů
+# ---------------------------------------------------------------------
+tips:
+  min_odds: 1.5
+  min_value: 0.0                 # value = p * kurz - 1 musí být > min_value
+  max_odds: 10.0
+  odds_choice: avg               # avg | max | konkrétní sázkovka (např. b365, pinnacle)
+  margin_method: shin            # shin | proportional
+  markets: ["1X2", "DC", "OU1.5", "OU2.5", "OU3.5", "BTTS"]
+
+# ---------------------------------------------------------------------
+# Backtest
+# ---------------------------------------------------------------------
+backtest:
+  competitions: [PL, LL, SA, BL, L1]
+  warmup_seasons: [2021, 2022]   # jen trénink
+  tune_season: 2023              # ladění parametrů (xi, váha ensemble, gamma)
+  test_seasons: [2024, 2025]     # nezávislé vyhodnocení
+  odds_type: closing             # closing | opening
+  refit_days: 7
+  stake: 1.0
+  grid:
+    dc_xi: [0.0, 0.0012, 0.0019, 0.003]
+    ensemble_weight_dc: [0.0, 0.2, 0.4, 0.5, 0.6, 0.7, 0.8, 1.0]
+    gamma: [0.0, 0.15, 0.3, 0.5, 0.8]

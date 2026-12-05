@@ -1,0 +1,578 @@
+<!doctype html>
+<html lang="cs"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Backtest – Tipovač</title><style>
+:root{--surface:#ffffff;--surface-2:#f6f6f6;--text:#191919;--text-2:#666666;--grid:#e6e6e6;--line:#d0d0d0;
+  --series-1:#257de0;--ref:#9c9c9c;--good:#006c10;--bad:#b3261e}
+@media (prefers-color-scheme: dark){:root{--surface:#191919;--surface-2:#222222;--text:#efefef;--text-2:#9c9c9c;
+  --grid:#2e2e2e;--line:#3a3a3a;--series-1:#338ced;--ref:#777777;--good:#3fbf55;--bad:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--surface);color:var(--text);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:26px;margin:0 0 4px}
+h2{font-size:19px;margin:36px 0 8px;padding-top:8px;border-top:1px solid var(--line)}
+h3{font-size:15px;margin:20px 0 6px}
+.muted,.note{color:var(--text-2)}
+.note{font-size:13px}
+.kpis{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0}
+.kpi{background:var(--surface-2);border-radius:8px;padding:12px 16px;min-width:150px}
+.kpi .v{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:12px;color:var(--text-2)}
+.callout{background:var(--surface-2);border-left:3px solid var(--series-1);padding:10px 14px;border-radius:4px;margin:12px 0}
+table.tbl{border-collapse:collapse;width:100%;margin:6px 0 12px;font-size:13.5px;font-variant-numeric:tabular-nums}
+.tbl th,.tbl td{padding:6px 10px;border-bottom:1px solid var(--grid);text-align:right;vertical-align:top}
+.tbl th{color:var(--text-2);font-weight:600;border-bottom:1px solid var(--line)}
+.tbl th:first-child,.tbl td:first-child,.tbl td.l,.tbl th.l{text-align:left}
+.tbl tr:hover td{background:var(--surface-2)}
+.charts{display:flex;flex-wrap:wrap;gap:24px}
+svg.cal{width:340px;max-width:100%;height:auto}
+svg .ct{font-size:13px;font-weight:600;fill:var(--text)}
+svg .tick{font-size:10.5px;fill:var(--text-2)}
+svg .axl{font-size:11px;fill:var(--text-2)}
+svg .grid{stroke:var(--grid);stroke-width:1}
+svg .ref{stroke:var(--ref);stroke-width:1;stroke-dasharray:4 4}
+svg .line{fill:none;stroke:var(--series-1);stroke-width:2;stroke-linejoin:round}
+svg .dot{fill:var(--series-1);stroke:var(--surface);stroke-width:2;pointer-events:none}
+svg .hit{fill:transparent;cursor:default}
+svg .pt:hover .dot{r:6}
+.legend{display:flex;gap:16px;font-size:12.5px;color:var(--text-2);margin:4px 0 0}
+.legend i{display:inline-block;width:16px;height:2px;vertical-align:middle;margin-right:6px}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+details{margin:6px 0}summary{cursor:pointer;color:var(--text-2);font-size:13px}
+.match{background:var(--surface-2);border-radius:8px;padding:14px 16px;margin:14px 0}
+.match h3{margin:0 0 2px}
+.prob{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.prob span{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:3px 8px;font-size:13px;font-variant-numeric:tabular-nums}
+.tip-v{font-weight:600}
+</style></head>
+<body><main>
+<h1>Backtest modelu</h1>
+<p class="muted">Vygenerováno 04. 12. 2026 20:30 · soutěže PL, LL, SA, BL, L1 · ladění na sezóně 2023/24 · test na 2024/25, 2025/26 (3504 zápasů)</p>
+
+<div class="callout">Walk-forward: model se přetrénovává každý týden výhradně na zápasech odehraných <b>před</b> daným týdnem. Parametry (časový útlum ξ, váha Dixon-Coles vs. Elo) se ladily jen na sezóně 2023/24. Testovací sezóny model při ladění neviděl.</div>
+<p><b>Model je o 0.0216 log-loss horší než uzavírací kurzy – trh je efektivnější. Kladná value pak často znamená chybu modelu, ne příležitost.</b></p>
+
+<div class="kpis">
+  <div class="kpi"><div class="v">0.0019</div><div class="l">optimální ξ (útlum za den)</div></div>
+  <div class="kpi"><div class="v">60 %</div><div class="l">váha Dixon-Coles v 1X2</div></div>
+  
+  <div class="kpi"><div class="v neg">-10.6 %</div><div class="l">ROI tipů ≥ 1,5 · uzavírací kurzy (5663 sázek)</div></div>
+  
+  <div class="kpi"><div class="v neg">-10.4 %</div><div class="l">ROI tipů ≥ 1,5 · otevírací kurzy (5366 sázek)</div></div>
+  
+</div>
+
+<h2>Přesnost pravděpodobností – 1X2</h2>
+<p class="note">Nižší = lepší. Srovnání na stejných zápasech: model, jeho dvě složky, férové pravděpodobnosti trhu (průměrné kurzy bez marže, Shin) a naivní model.</p>
+<table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>model</th>
+      <th>zápasů</th>
+      <th>brier</th>
+      <th>log_loss</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Model (ensemble)</td>
+      <td>3504</td>
+      <td>0.5903</td>
+      <td>0.9900</td>
+    </tr>
+    <tr>
+      <td>Jen Dixon-Coles</td>
+      <td>3504</td>
+      <td>0.5922</td>
+      <td>0.9951</td>
+    </tr>
+    <tr>
+      <td>Jen Elo</td>
+      <td>3504</td>
+      <td>0.5923</td>
+      <td>0.9929</td>
+    </tr>
+    <tr>
+      <td>Trh – otevírací kurzy</td>
+      <td>3504</td>
+      <td>0.5775</td>
+      <td>0.9705</td>
+    </tr>
+    <tr>
+      <td>Trh – uzavírací kurzy</td>
+      <td>3504</td>
+      <td>0.5760</td>
+      <td>0.9684</td>
+    </tr>
+    <tr>
+      <td>Naivní (podíly výsledků)</td>
+      <td>3504</td>
+      <td>0.6505</td>
+      <td>1.0746</td>
+    </tr>
+  </tbody>
+</table>
+<h3>Over/Under 2,5</h3>
+<table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>model</th>
+      <th>zápasů</th>
+      <th>brier</th>
+      <th>log_loss</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Model</td>
+      <td>3504</td>
+      <td>0.2456</td>
+      <td>0.6845</td>
+    </tr>
+    <tr>
+      <td>Trh – uzavírací kurzy</td>
+      <td>3504</td>
+      <td>0.2383</td>
+      <td>0.6691</td>
+    </tr>
+    <tr>
+      <td>Naivní</td>
+      <td>3504</td>
+      <td>0.2490</td>
+      <td>0.6911</td>
+    </tr>
+  </tbody>
+</table>
+
+<h2>Kalibrace</h2>
+<p class="note">Když model říká 60 %, má to nastat zhruba v 60 % případů. Body nad diagonálou: model pravděpodobnost podceňuje, body pod ní: přeceňuje. Koše s méně než 30 případy jsou jen v tabulce.</p>
+<div class="charts"><svg viewBox="0 0 340 300" role="img" aria-label="1X2 – všechny výsledky" class="cal"><text x="44" y="16" class="ct">1X2 – všechny výsledky</text><line x1="44" x2="328" y1="262" y2="262" class="grid"/><text x="38" y="266" class="tick" text-anchor="end">0.00</text><text x="44" y="278" class="tick" text-anchor="middle">0.00</text><line x1="44" x2="328" y1="203.5" y2="203.5" class="grid"/><text x="38" y="207.5" class="tick" text-anchor="end">0.25</text><text x="115.0" y="278" class="tick" text-anchor="middle">0.25</text><line x1="44" x2="328" y1="145.0" y2="145.0" class="grid"/><text x="38" y="149.0" class="tick" text-anchor="end">0.50</text><text x="186.0" y="278" class="tick" text-anchor="middle">0.50</text><line x1="44" x2="328" y1="86.5" y2="86.5" class="grid"/><text x="38" y="90.5" class="tick" text-anchor="end">0.75</text><text x="257.0" y="278" class="tick" text-anchor="middle">0.75</text><line x1="44" x2="328" y1="28.0" y2="28.0" class="grid"/><text x="38" y="32.0" class="tick" text-anchor="end">1.00</text><text x="328.0" y="278" class="tick" text-anchor="middle">1.00</text><text x="186.0" y="296" class="axl" text-anchor="middle">predikovaná pravděpodobnost</text><text transform="translate(11 145.0) rotate(-90)" class="axl" text-anchor="middle">skutečná četnost</text><line x1="44" y1="262" x2="328" y2="28" class="ref"/><polyline points="65.1,244.8 89.1,223.8 116.7,200.8 141.6,182.9 171.5,158.3 199.5,139.6 227.6,109.8 255.5,86.3 281.8,59.8" class="line"/><g class="pt"><circle cx="65.1" cy="244.8" r="12" class="hit"><title>Predikce 7.4% · skutečnost 7.4% · 299 případů</title></circle><circle cx="65.1" cy="244.8" r="4.5" class="dot"/></g><g class="pt"><circle cx="89.1" cy="223.8" r="12" class="hit"><title>Predikce 15.9% · skutečnost 16.3% · 1560 případů</title></circle><circle cx="89.1" cy="223.8" r="4.5" class="dot"/></g><g class="pt"><circle cx="116.7" cy="200.8" r="12" class="hit"><title>Predikce 25.6% · skutečnost 26.2% · 4100 případů</title></circle><circle cx="116.7" cy="200.8" r="4.5" class="dot"/></g><g class="pt"><circle cx="141.6" cy="182.9" r="12" class="hit"><title>Predikce 34.4% · skutečnost 33.8% · 1628 případů</title></circle><circle cx="141.6" cy="182.9" r="4.5" class="dot"/></g><g class="pt"><circle cx="171.5" cy="158.3" r="12" class="hit"><title>Predikce 44.9% · skutečnost 44.3% · 1139 případů</title></circle><circle cx="171.5" cy="158.3" r="4.5" class="dot"/></g><g class="pt"><circle cx="199.5" cy="139.6" r="12" class="hit"><title>Predikce 54.7% · skutečnost 52.3% · 851 případů</title></circle><circle cx="199.5" cy="139.6" r="4.5" class="dot"/></g><g class="pt"><circle cx="227.6" cy="109.8" r="12" class="hit"><title>Predikce 64.6% · skutečnost 65.0% · 569 případů</title></circle><circle cx="227.6" cy="109.8" r="4.5" class="dot"/></g><g class="pt"><circle cx="255.5" cy="86.3" r="12" class="hit"><title>Predikce 74.5% · skutečnost 75.1% · 281 případů</title></circle><circle cx="255.5" cy="86.3" r="4.5" class="dot"/></g><g class="pt"><circle cx="281.8" cy="59.8" r="12" class="hit"><title>Predikce 83.7% · skutečnost 86.4% · 81 případů</title></circle><circle cx="281.8" cy="59.8" r="4.5" class="dot"/></g></svg><svg viewBox="0 0 340 300" role="img" aria-label="Over 2,5 gólu" class="cal"><text x="44" y="16" class="ct">Over 2,5 gólu</text><line x1="44" x2="328" y1="262" y2="262" class="grid"/><text x="38" y="266" class="tick" text-anchor="end">0.00</text><text x="44" y="278" class="tick" text-anchor="middle">0.00</text><line x1="44" x2="328" y1="203.5" y2="203.5" class="grid"/><text x="38" y="207.5" class="tick" text-anchor="end">0.25</text><text x="115.0" y="278" class="tick" text-anchor="middle">0.25</text><line x1="44" x2="328" y1="145.0" y2="145.0" class="grid"/><text x="38" y="149.0" class="tick" text-anchor="end">0.50</text><text x="186.0" y="278" class="tick" text-anchor="middle">0.50</text><line x1="44" x2="328" y1="86.5" y2="86.5" class="grid"/><text x="38" y="90.5" class="tick" text-anchor="end">0.75</text><text x="257.0" y="278" class="tick" text-anchor="middle">0.75</text><line x1="44" x2="328" y1="28.0" y2="28.0" class="grid"/><text x="38" y="32.0" class="tick" text-anchor="end">1.00</text><text x="328.0" y="278" class="tick" text-anchor="middle">1.00</text><text x="186.0" y="296" class="axl" text-anchor="middle">predikovaná pravděpodobnost</text><text transform="translate(11 145.0) rotate(-90)" class="axl" text-anchor="middle">skutečná četnost</text><line x1="44" y1="262" x2="328" y2="28" class="ref"/><polyline points="119.1,171.4 145.3,159.6 172.6,147.9 199.9,133.0 226.3,119.4 253.2,107.9" class="line"/><g class="pt"><circle cx="119.1" cy="171.4" r="12" class="hit"><title>Predikce 26.4% · skutečnost 38.7% · 111 případů</title></circle><circle cx="119.1" cy="171.4" r="4.5" class="dot"/></g><g class="pt"><circle cx="145.3" cy="159.6" r="12" class="hit"><title>Predikce 35.7% · skutečnost 43.8% · 498 případů</title></circle><circle cx="145.3" cy="159.6" r="4.5" class="dot"/></g><g class="pt"><circle cx="172.6" cy="147.9" r="12" class="hit"><title>Predikce 45.3% · skutečnost 48.8% · 894 případů</title></circle><circle cx="172.6" cy="147.9" r="4.5" class="dot"/></g><g class="pt"><circle cx="199.9" cy="133.0" r="12" class="hit"><title>Predikce 54.9% · skutečnost 55.1% · 1072 případů</title></circle><circle cx="199.9" cy="133.0" r="4.5" class="dot"/></g><g class="pt"><circle cx="226.3" cy="119.4" r="12" class="hit"><title>Predikce 64.2% · skutečnost 60.9% · 732 případů</title></circle><circle cx="226.3" cy="119.4" r="4.5" class="dot"/></g><g class="pt"><circle cx="253.2" cy="107.9" r="12" class="hit"><title>Predikce 73.7% · skutečnost 65.9% · 167 případů</title></circle><circle cx="253.2" cy="107.9" r="4.5" class="dot"/></g></svg></div>
+<div class="legend"><span><i style="background:var(--series-1)"></i>model</span><span><i style="border-top:2px dashed var(--ref);height:0"></i>dokonalá kalibrace</span></div>
+<details><summary>Tabulka kalibrace</summary><h3>1X2</h3><table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>bin</th>
+      <th>n</th>
+      <th>predicted</th>
+      <th>observed</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>0.0–0.1</td>
+      <td>299</td>
+      <td>7.4%</td>
+      <td>7.4%</td>
+    </tr>
+    <tr>
+      <td>0.1–0.2</td>
+      <td>1560</td>
+      <td>15.9%</td>
+      <td>16.3%</td>
+    </tr>
+    <tr>
+      <td>0.2–0.3</td>
+      <td>4100</td>
+      <td>25.6%</td>
+      <td>26.2%</td>
+    </tr>
+    <tr>
+      <td>0.3–0.4</td>
+      <td>1628</td>
+      <td>34.4%</td>
+      <td>33.8%</td>
+    </tr>
+    <tr>
+      <td>0.4–0.5</td>
+      <td>1139</td>
+      <td>44.9%</td>
+      <td>44.3%</td>
+    </tr>
+    <tr>
+      <td>0.5–0.6</td>
+      <td>851</td>
+      <td>54.7%</td>
+      <td>52.3%</td>
+    </tr>
+    <tr>
+      <td>0.6–0.7</td>
+      <td>569</td>
+      <td>64.6%</td>
+      <td>65.0%</td>
+    </tr>
+    <tr>
+      <td>0.7–0.8</td>
+      <td>281</td>
+      <td>74.5%</td>
+      <td>75.1%</td>
+    </tr>
+    <tr>
+      <td>0.8–0.9</td>
+      <td>81</td>
+      <td>83.7%</td>
+      <td>86.4%</td>
+    </tr>
+    <tr>
+      <td>0.9–1.0</td>
+      <td>4</td>
+      <td>91.3%</td>
+      <td>75.0%</td>
+    </tr>
+  </tbody>
+</table><h3>Over 2,5</h3><table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>bin</th>
+      <th>n</th>
+      <th>predicted</th>
+      <th>observed</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>0.0–0.1</td>
+      <td>1</td>
+      <td>0.0%</td>
+      <td>0.0%</td>
+    </tr>
+    <tr>
+      <td>0.1–0.2</td>
+      <td>8</td>
+      <td>16.0%</td>
+      <td>37.5%</td>
+    </tr>
+    <tr>
+      <td>0.2–0.3</td>
+      <td>111</td>
+      <td>26.4%</td>
+      <td>38.7%</td>
+    </tr>
+    <tr>
+      <td>0.3–0.4</td>
+      <td>498</td>
+      <td>35.7%</td>
+      <td>43.8%</td>
+    </tr>
+    <tr>
+      <td>0.4–0.5</td>
+      <td>894</td>
+      <td>45.3%</td>
+      <td>48.8%</td>
+    </tr>
+    <tr>
+      <td>0.5–0.6</td>
+      <td>1072</td>
+      <td>54.9%</td>
+      <td>55.1%</td>
+    </tr>
+    <tr>
+      <td>0.6–0.7</td>
+      <td>732</td>
+      <td>64.2%</td>
+      <td>60.9%</td>
+    </tr>
+    <tr>
+      <td>0.7–0.8</td>
+      <td>167</td>
+      <td>73.7%</td>
+      <td>65.9%</td>
+    </tr>
+    <tr>
+      <td>0.8–0.9</td>
+      <td>19</td>
+      <td>83.0%</td>
+      <td>84.2%</td>
+    </tr>
+    <tr>
+      <td>0.9–1.0</td>
+      <td>2</td>
+      <td>90.6%</td>
+      <td>100.0%</td>
+    </tr>
+  </tbody>
+</table></details>
+<p class="note">Statický obrázek: backtest_20261204_2030_kalibrace.png</p>
+
+<h2>Hypotetický ROI tipů</h2>
+<p class="note">Stejná pravidla jako v aplikaci: kurz ≥ min_odds, value = p × kurz − 1 &gt; min_value, sázka 1 jednotka na každý tip. Historické kurzy z football-data.co.uk (trhy 1X2 a O/U 2,5, průměr sázkových kanceláří). 95% interval spolehlivosti z bootstrapu ukazuje, jak velkou roli hraje náhoda.</p>
+<table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>kurzy</th>
+      <th>sázek</th>
+      <th>úspěšnost</th>
+      <th>průměrný kurz</th>
+      <th>zisk (jednotky)</th>
+      <th>roi</th>
+      <th>95% CI ROI</th>
+      <th>max. propad</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>Uzavírací kurzy</td>
+      <td>5663</td>
+      <td>34.9%</td>
+      <td>3.18</td>
+      <td>-600.9</td>
+      <td>-10.6%</td>
+      <td>-14.3% až -7.1%</td>
+      <td>641.5</td>
+    </tr>
+    <tr>
+      <td>Otevírací kurzy</td>
+      <td>5366</td>
+      <td>35.8%</td>
+      <td>3.11</td>
+      <td>-557.6</td>
+      <td>-10.4%</td>
+      <td>-14.3% až -6.6%</td>
+      <td>591.1</td>
+    </tr>
+  </tbody>
+</table>
+<h3>Podle prahu value (uzavírací kurzy)</h3>
+<p class="note">Pomáhá nastavit <code>tips.min_value</code>. Pokud ROI ani při vyšším prahu není kladný a interval spolehlivosti nevylučuje ztrátu, model na tomto trhu výhodu nemá.</p>
+<table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>value &gt;</th>
+      <th>sázek</th>
+      <th>úspěšnost</th>
+      <th>průměrný kurz</th>
+      <th>roi</th>
+      <th>95% CI</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>0.00</td>
+      <td>5663</td>
+      <td>34.9%</td>
+      <td>3.18</td>
+      <td>-10.6%</td>
+      <td>-14.3% až -7.1%</td>
+    </tr>
+    <tr>
+      <td>0.05</td>
+      <td>3885</td>
+      <td>33.0%</td>
+      <td>3.30</td>
+      <td>-13.2%</td>
+      <td>-17.7% až -8.8%</td>
+    </tr>
+    <tr>
+      <td>0.10</td>
+      <td>2603</td>
+      <td>31.6%</td>
+      <td>3.50</td>
+      <td>-12.5%</td>
+      <td>-18.3% až -6.9%</td>
+    </tr>
+    <tr>
+      <td>0.15</td>
+      <td>1720</td>
+      <td>30.3%</td>
+      <td>3.70</td>
+      <td>-13.9%</td>
+      <td>-20.7% až -6.7%</td>
+    </tr>
+    <tr>
+      <td>0.20</td>
+      <td>1136</td>
+      <td>26.9%</td>
+      <td>3.96</td>
+      <td>-18.3%</td>
+      <td>-27.0% až -9.7%</td>
+    </tr>
+    <tr>
+      <td>0.30</td>
+      <td>490</td>
+      <td>24.3%</td>
+      <td>4.48</td>
+      <td>-16.2%</td>
+      <td>-30.0% až -1.2%</td>
+    </tr>
+  </tbody>
+</table>
+<h3>Podle trhu (uzavírací kurzy)</h3>
+<table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>market</th>
+      <th>bets</th>
+      <th>hit_rate</th>
+      <th>avg_odds</th>
+      <th>profit</th>
+      <th>roi</th>
+      <th>max_drawdown</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>1X2</td>
+      <td>3383</td>
+      <td>27.2%</td>
+      <td>3.91</td>
+      <td>-452.6</td>
+      <td>-13.4%</td>
+      <td>499.5</td>
+    </tr>
+    <tr>
+      <td>OU2.5</td>
+      <td>2280</td>
+      <td>46.4%</td>
+      <td>2.10</td>
+      <td>-148.3</td>
+      <td>-6.5%</td>
+      <td>160.6</td>
+    </tr>
+  </tbody>
+</table>
+<h3>Podle soutěže (uzavírací kurzy)</h3>
+<table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>competition</th>
+      <th>bets</th>
+      <th>hit_rate</th>
+      <th>avg_odds</th>
+      <th>profit</th>
+      <th>roi</th>
+      <th>max_drawdown</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>BL</td>
+      <td>978</td>
+      <td>32.5%</td>
+      <td>3.18</td>
+      <td>-176.9</td>
+      <td>-18.1%</td>
+      <td>190.9</td>
+    </tr>
+    <tr>
+      <td>L1</td>
+      <td>972</td>
+      <td>33.7%</td>
+      <td>3.21</td>
+      <td>-122.3</td>
+      <td>-12.6%</td>
+      <td>134.9</td>
+    </tr>
+    <tr>
+      <td>LL</td>
+      <td>1184</td>
+      <td>33.7%</td>
+      <td>3.14</td>
+      <td>-192.1</td>
+      <td>-16.2%</td>
+      <td>202.2</td>
+    </tr>
+    <tr>
+      <td>PL</td>
+      <td>1303</td>
+      <td>36.2%</td>
+      <td>3.28</td>
+      <td>-24.2</td>
+      <td>-1.9%</td>
+      <td>47.5</td>
+    </tr>
+    <tr>
+      <td>SA</td>
+      <td>1226</td>
+      <td>37.4%</td>
+      <td>3.11</td>
+      <td>-85.3</td>
+      <td>-7.0%</td>
+      <td>129.0</td>
+    </tr>
+  </tbody>
+</table>
+<p class="note">Seznam všech sázek: backtest_20261204_2030_sazky.csv</p>
+
+<h2>Ladění parametrů (sezóna 2023/24, top 10)</h2>
+<table class="dataframe tbl">
+  <thead>
+    <tr style="text-align: right;">
+      <th>dc_xi</th>
+      <th>ensemble_weight_dc</th>
+      <th>gamma</th>
+      <th>logloss_1x2</th>
+      <th>brier_1x2</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr>
+      <td>0.0019</td>
+      <td>0.6</td>
+      <td>0.3</td>
+      <td>0.9746</td>
+      <td>0.5810</td>
+    </tr>
+    <tr>
+      <td>0.0019</td>
+      <td>0.7</td>
+      <td>0.3</td>
+      <td>0.9747</td>
+      <td>0.5810</td>
+    </tr>
+    <tr>
+      <td>0.0012</td>
+      <td>0.6</td>
+      <td>0.3</td>
+      <td>0.9747</td>
+      <td>0.5810</td>
+    </tr>
+    <tr>
+      <td>0.0030</td>
+      <td>0.6</td>
+      <td>0.3</td>
+      <td>0.9748</td>
+      <td>0.5811</td>
+    </tr>
+    <tr>
+      <td>0.0030</td>
+      <td>0.7</td>
+      <td>0.3</td>
+      <td>0.9748</td>
+      <td>0.5811</td>
+    </tr>
+    <tr>
+      <td>0.0012</td>
+      <td>0.5</td>
+      <td>0.3</td>
+      <td>0.9748</td>
+      <td>0.5811</td>
+    </tr>
+    <tr>
+      <td>0.0019</td>
+      <td>0.5</td>
+      <td>0.3</td>
+      <td>0.9748</td>
+      <td>0.5811</td>
+    </tr>
+    <tr>
+      <td>0.0012</td>
+      <td>0.7</td>
+      <td>0.3</td>
+      <td>0.9749</td>
+      <td>0.5812</td>
+    </tr>
+    <tr>
+      <td>0.0000</td>
+      <td>0.5</td>
+      <td>0.3</td>
+      <td>0.9750</td>
+      <td>0.5812</td>
+    </tr>
+    <tr>
+      <td>0.0030</td>
+      <td>0.5</td>
+      <td>0.3</td>
+      <td>0.9750</td>
+      <td>0.5812</td>
+    </tr>
+  </tbody>
+</table>
+</main></body></html>
